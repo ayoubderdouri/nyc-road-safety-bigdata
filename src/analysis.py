@@ -4,21 +4,16 @@ import pandas as pd
 
 from config.settings import CLEAN_CSV, REPORTS_DIR
 
-INJURY_FIELDS = [
-    "number_of_persons_injured", "number_of_pedestrians_injured",
-    "number_of_cyclist_injured", "number_of_motorist_injured",
-]
-FATALITY_FIELDS = [
-    "number_of_persons_killed", "number_of_pedestrians_killed",
-    "number_of_cyclist_killed", "number_of_motorist_killed",
-]
-
 
 def analyze() -> dict[str, pd.DataFrame]:
     if not CLEAN_CSV.exists():
         raise FileNotFoundError("Clean dataset not found. Run src.clean first.")
     df = pd.read_csv(CLEAN_CSV, low_memory=False)
 
+    serious_mask = (
+        (df["number_of_persons_injured"].fillna(0) > 0) |
+        (df["number_of_persons_killed"].fillna(0) > 0)
+    )
     total = pd.DataFrame([{
         "total_accidents": len(df),
         "persons_injured": int(df["number_of_persons_injured"].sum()),
@@ -29,7 +24,7 @@ def analyze() -> dict[str, pd.DataFrame]:
         "cyclists_killed": int(df["number_of_cyclist_killed"].sum()),
         "motorists_injured": int(df["number_of_motorist_injured"].sum()),
         "motorists_killed": int(df["number_of_motorist_killed"].sum()),
-        "serious_accidents": int(df["has_injury_or_fatality"].astype(bool).sum()),
+        "serious_accidents": int(serious_mask.sum()),
     }])
 
     by_borough = (df.groupby("borough", dropna=False)
@@ -37,9 +32,16 @@ def analyze() -> dict[str, pd.DataFrame]:
                        injured=("number_of_persons_injured", "sum"),
                        killed=("number_of_persons_killed", "sum"),
                        pedestrians_injured=("number_of_pedestrians_injured", "sum"),
-                       cyclists_injured=("number_of_cyclist_injured", "sum"))
+                       pedestrians_killed=("number_of_pedestrians_killed", "sum"),
+                       cyclists_injured=("number_of_cyclist_injured", "sum"),
+                       cyclists_killed=("number_of_cyclist_killed", "sum"))
                   .reset_index())
-    by_borough["priority_score"] = by_borough["accidents"] + 3 * by_borough["injured"] + 10 * by_borough["killed"]
+    # Exploratory weighted score; these weights are project assumptions, not an official index.
+    by_borough["priority_score"] = (
+        by_borough["accidents"] +
+        3 * by_borough["injured"] +
+        10 * by_borough["killed"]
+    )
     by_borough = by_borough.sort_values("priority_score", ascending=False)
 
     by_month = df.groupby("year_month").agg(
@@ -72,7 +74,9 @@ def analyze() -> dict[str, pd.DataFrame]:
                  .agg(accidents=("collision_id", "count"),
                       injured=("number_of_persons_injured", "sum"),
                       killed=("number_of_persons_killed", "sum"))
-                 .reset_index().sort_values(["killed", "injured", "accidents"], ascending=False).head(20))
+                 .reset_index().sort_values(
+                     ["killed", "injured", "accidents"], ascending=False
+                 ).head(20))
 
     outputs = {
         "kpis": total, "by_borough": by_borough, "by_month": by_month,
