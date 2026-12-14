@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import pandas as pd
 
 from config.settings import CLEAN_CSV, DATASET_CSV
@@ -14,6 +15,12 @@ NUMERIC_COLUMNS = [
 ]
 
 
+def normalize_column_name(name: str) -> str:
+    """Convert source headers such as 'CRASH DATE' to 'crash_date'."""
+    name = name.replace("\ufeff", "").strip().lower()
+    return re.sub(r"[^a-z0-9]+", "_", name).strip("_")
+
+
 def clean() -> pd.DataFrame:
     if not DATASET_CSV.exists():
         raise FileNotFoundError(
@@ -23,14 +30,15 @@ def clean() -> pd.DataFrame:
 
     print(f"Reading local dataset: {DATASET_CSV}")
     df = pd.read_csv(DATASET_CSV, low_memory=False)
-    df.columns = [column.strip().lower() for column in df.columns]
+    df.columns = [normalize_column_name(str(column)) for column in df.columns]
 
     required_columns = {"collision_id", "crash_date"}
     missing = required_columns.difference(df.columns)
     if missing:
         raise ValueError(
-            "Colonnes obligatoires absentes du CSV : "
+            "Colonnes obligatoires absentes du CSV après normalisation : "
             + ", ".join(sorted(missing))
+            + f"\nColonnes détectées : {', '.join(df.columns)}"
         )
 
     # Keep collision_id as text to avoid numeric precision loss.
@@ -90,6 +98,7 @@ def clean() -> pd.DataFrame:
 
     df.to_csv(CLEAN_CSV, index=False, encoding="utf-8-sig")
     print(f"Cleaned dataset: {len(df):,} rows -> {CLEAN_CSV}")
+    print(f"Normalized columns: {len(df.columns)}")
     return df
 
 
