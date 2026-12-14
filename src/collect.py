@@ -35,7 +35,7 @@ def build_where(last_id: int | None) -> str:
     if END_DATE:
         clauses.append(f"crash_date < '{END_DATE}T00:00:00'")
     if last_id is not None:
-        clauses.append(f"collision_id > {last_id}")
+        clauses.append(f"collision_id > '{last_id}'")
     return " AND ".join(clauses)
 
 
@@ -101,7 +101,7 @@ def collect() -> None:
                 writer.writerow({field: row.get(field, "") for field in FIELDS})
 
             file.flush()
-            ids = [int(row["collision_id"]) for row in rows if row.get("collision_id") not in (None, "")]
+            ids = [str(row["collision_id"]) for row in rows if row.get("collision_id") not in (None, "")]
             if not ids:
                 raise RuntimeError("API page contains no collision_id; cannot safely resume.")
             state["last_id"] = max(ids)
