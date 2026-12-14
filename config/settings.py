@@ -18,11 +18,11 @@ APP_TOKEN = os.getenv("APP_TOKEN", "").strip() or None
 
 DATA_DIR = ROOT_DIR / "data"
 RAW_DIR = DATA_DIR / "raw"
+DATASET_CSV = RAW_DIR / "dataset.csv"
 PROCESSED_DIR = DATA_DIR / "processed"
 REPORTS_DIR = ROOT_DIR / "reports"
 
 for directory in (RAW_DIR, PROCESSED_DIR, REPORTS_DIR):
     directory.mkdir(parents=True, exist_ok=True)
 
-RAW_CSV = RAW_DIR / "collisions_raw.csv"
 CLEAN_CSV = PROCESSED_DIR / "collisions_clean.csv"
