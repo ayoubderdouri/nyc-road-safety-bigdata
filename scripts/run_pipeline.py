@@ -1,3 +1,10 @@
+from pathlib import Path
+import sys
+
+# Allow running this file directly from the repository root on Windows/macOS/Linux.
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
 from src.collect import collect
 from src.clean import clean
 from src.quality import create_quality_report
