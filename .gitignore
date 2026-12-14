@@ -6,9 +6,9 @@ venv/
 .env
 .pytest_cache/
 
-# Local data (never commit the raw dataset)
-data/raw/*
-data/processed/*
+# Local data (never commit downloaded datasets or generated data)
+data/raw/**
+data/processed/**
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 
