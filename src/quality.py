@@ -12,6 +12,10 @@ def create_quality_report() -> dict:
         raise FileNotFoundError("Clean dataset not found. Run src.clean first.")
 
     df = pd.read_csv(CLEAN_CSV, low_memory=False)
+    lat = pd.to_numeric(df["latitude"], errors="coerce")
+    lon = pd.to_numeric(df["longitude"], errors="coerce")
+    invalid_geo = lat.isna() | lon.isna() | ~lat.between(40.4, 41.0) | ~lon.between(-74.3, -73.6)
+
     report = {
         "raw_file_exists": RAW_CSV.exists(),
         "clean_rows": int(len(df)),
@@ -20,10 +24,7 @@ def create_quality_report() -> dict:
         "missing_values": {k: int(v) for k, v in df.isna().sum().items()},
         "date_min": str(df["crash_date"].min()) if len(df) else None,
         "date_max": str(df["crash_date"].max()) if len(df) else None,
-        "invalid_coordinates": int(
-            df["latitude"].isna().sum() + df["longitude"].isna().sum()
-        ),
-        "negative_injury_or_fatality_values": 0,
+        "missing_or_out_of_nyc_coordinates": int(invalid_geo.sum()),
     }
     path = REPORTS_DIR / "data_quality.json"
     path.write_text(json.dumps(report, indent=2), encoding="utf-8")
