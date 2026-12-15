@@ -208,7 +208,7 @@ sort -k2,2nr factors_wordcount_unsorted.txt > factors_wordcount_sorted.txt
 python scripts/plot_wordcount.py""", language="bash")
     path = REPORTS_DIR / "wordcount" / "factors_wordcount_sorted.txt"
     if path.exists():
-        wc = pd.read_csv(path, sep="\\t", header=None, names=["Facteur contributif", "Occurrences"])
+        wc = pd.read_csv(path, sep="\t", header=None, names=["Facteur contributif", "Occurrences"])
         st.subheader("Résultats triés par fréquence")
         st.dataframe(wc.head(20), hide_index=True, use_container_width=True)
         st.bar_chart(wc.head(15).set_index("Facteur contributif"))
@@ -219,7 +219,7 @@ python scripts/plot_wordcount.py""", language="bash")
         st.image(str(image_path), caption="Top 20 des facteurs contributifs — Matplotlib", use_container_width=True)
     st.caption("Les libellés sont conservés tels qu'ils apparaissent dans la source : les variantes orthographiques et de casse ne sont pas fusionnées.")
     st.subheader("Fichiers de résultats")
-    st.code("reports/wordcount/factors_wordcount_unsorted.txt\\nreports/wordcount/factors_wordcount_sorted.txt\\nreports/wordcount/wordcount_top20_factors.png", language="text")
+    st.code("reports/wordcount/factors_wordcount_unsorted.txt\nreports/wordcount/factors_wordcount_sorted.txt\nreports/wordcount/wordcount_top20_factors.png", language="text")
 
 elif page == "Hadoop Streaming":
     st.write("Deux traitements ont été exécutés sur le fichier CSV stocké dans HDFS. Le projet utilise exactement deux Mappers spécifiques et un Reducer partagé, réutilisé pour les deux jobs.")
@@ -243,9 +243,9 @@ elif page == "Hadoop Streaming":
     st.subheader("Validation manuelle sur un petit échantillon")
     st.write("Un échantillon synthétique de trois enregistrements a été envoyé aux Mappers puis au Reducer partagé. Les sorties obtenues correspondent aux résultats attendus calculés manuellement.")
     st.markdown("**Job collisions — sortie attendue et obtenue**")
-    st.code("BRONX\\t1\\nBROOKLYN\\t2", language="text")
+    st.code("BRONX\t1\nBROOKLYN\t2", language="text")
     st.markdown("**Job impacts — sortie attendue et obtenue**")
-    st.code("BRONX\\tinjured\\t2\\nBRONX\\tkilled\\t0\\nBROOKLYN\\tinjured\\t3\\nBROOKLYN\\tkilled\\t1", language="text")
+    st.code("BRONX\tinjured\t2\nBRONX\tkilled\t0\nBROOKLYN\tinjured\t3\nBROOKLYN\tkilled\t1", language="text")
     st.subheader("Codes sources exécutés")
     for title, path in [("Mapper — collisions", "mapper/mapper_collisions.py"), ("Mapper — blessés et décès", "mapper/mapper_injuries.py"), ("Reducer partagé", "reducer/reducer.py")]:
         st.markdown(f"**{title}**")
