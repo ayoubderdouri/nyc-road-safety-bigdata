@@ -609,15 +609,7 @@ elif page == "Conclusion & perspectives":
     st.write("Ajouter des taux rapportés au volume de circulation, approfondir l’analyse temporelle et déployer Hadoop sur plusieurs DataNodes afin d’évaluer la réplication et la tolérance aux pannes.")
 
 elif page == "Livrables":
-    st.write("Les fichiers définitifs seront téléchargeables directement depuis cette rubrique.")
-    for label, path in [
-        ("Rapport académique (PDF)", REPORTS_DIR / "livrables" / "rapport_big_data_nosql.pdf"),
-        ("Archive complète du projet (ZIP)", REPORTS_DIR / "livrables" / "EFM_BigData_Nom_Prenom.zip"),
-    ]:
-        if path.exists():
-            st.download_button(label, path.read_bytes(), file_name=path.name)
-        else:
-            st.caption(f"En attente de génération : {path.relative_to(BASE_DIR)}")
+    st.write("Le code source du projet est disponible sur GitHub. Le rapport académique PDF est en cours de réalisation.")
+    st.markdown("**Dépôt GitHub du projet :** [nyc-road-safety-bigdata](https://github.com/ayoubderdouri/nyc-road-safety-bigdata)")
+    st.info("Rapport académique (PDF) : en cours de réalisation.")
 
-st.divider()
-st.caption("Rapport académique · Module Big Data et NoSQL · NYC Open Data – Motor Vehicle Collisions - Crashes (h9gi-nx95)")
