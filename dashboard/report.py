@@ -55,14 +55,13 @@ def show_file(relative_path, language="python"):
 
 with st.sidebar:
     st.markdown("## 🎓 Big Data et NoSQL")
-    st.caption("RAPPORT ACADÉMIQUE · ISMAGI")
+    st.caption("Rapport de projet · Module Big Data et NoSQL")
     st.divider()
     page = st.radio("Navigation", PAGES)
     st.divider()
     st.caption("Analyse des collisions routières à New York")
     st.caption("NYC Open Data · Dataset h9gi-nx95")
 
-st.markdown('<div class="report-kicker">Rapport de projet · Module Big Data et NoSQL</div>', unsafe_allow_html=True)
 st.title(page)
 
 if page == "Présentation du projet":
@@ -79,12 +78,6 @@ if page == "Présentation du projet":
         "Présenter les résultats, les limites et les livrables dans un rapport interactif.",
     ]:
         st.markdown(f"- {item}")
-    summary = load_json("before_after_summary.json") or {}
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Période observée", "Juillet 2012 – Décembre 2026")
-    c2.metric("Lignes nettoyées", f"{summary.get('cleaned_rows', 2312315):,}".replace(",", " "))
-    c3.metric("Colonnes nettoyées", 36)
-    st.info("La date maximale observée est le 10 décembre 2026 : décembre 2026 est un mois partiel.")
     st.subheader("Technologies")
     st.markdown("**Python · Pandas · Matplotlib · Hadoop 3.5.0 · HDFS · Hadoop Streaming · MongoDB 8.0 · PyMongo · Streamlit**")
 
@@ -234,39 +227,61 @@ hdfs fsck /nyc-road-safety/input/collisions_clean.csv -files -blocks -locations"
     Le cluster de ce projet ne comporte qu'un seul DataNode. HDFS ne peut donc pas placer plusieurs copies indépendantes d'un même bloc sur des machines distinctes. Le facteur 1 correspond à la topologie réellement disponible ; il ne permet pas de démontrer la tolérance à la panne d'un DataNode.
     """)
 
-    st.subheader("5. Vérification de l'interface Web")
-    st.markdown("""
-    Deux vues de l'interface NameNode ont été consultées pendant la vérification :
-    - **Overview :** confirme Hadoop 3.5.0, le NameNode actif et l'état général du cluster.
-    - **DataNodes :** affiche un seul DataNode (`127.0.0.1:9002`), une capacité totale d'environ 44,07 GB et 990,77 MB utilisés. Le compteur de 38 blocs affiché sur cette page concerne l'ensemble des fichiers HDFS du cluster, et non uniquement le dataset du projet.
-    """)
-    st.caption("Interface NameNode : http://localhost:9870 — section DataNodes pour vérifier le nœud actif.")
-
     st.subheader("6. Bilan HDFS")
     st.write("Le fichier nettoyé de 599 612 514 octets a été transféré dans HDFS et réparti en cinq blocs. La vérification fsck confirme que les cinq blocs sont disponibles, sans bloc manquant ni corrompu. La réplication reste limitée à une copie par bloc en raison de la présence d'un seul DataNode.")
 
 elif page == "WordCount":
-    st.write("WordCount a été appliqué au champ `contributing_factor_vehicle_1` du fichier nettoyé. Une étape d'extraction CSV a produit un fichier texte contenant une valeur par ligne ; les valeurs vides et `Unspecified` ont été écartées.")
-    st.subheader("Principe du traitement")
-    st.markdown("""
-    1. Lecture du CSV nettoyé avec `csv.DictReader`.
-    2. Extraction de `contributing_factor_vehicle_1`, en ignorant les valeurs vides, `nan` et `Unspecified`.
-    3. Remplacement des espaces par des tirets bas pour obtenir un token par facteur.
-    4. Exécution de l'exemple WordCount fourni avec Hadoop sur le fichier texte placé dans HDFS.
-    5. Récupération du résultat, tri décroissant par fréquence, puis génération du graphique Matplotlib.
-    """)
-    st.subheader("Commande Hadoop")
+    st.write("Le traitement WordCount a été réalisé en deux étapes : un script Python a d'abord extrait le champ pertinent du CSV nettoyé dans un fichier texte (une valeur par ligne), puis l'exemple WordCount de Hadoop a calculé la fréquence de chaque valeur.")
+    st.subheader("1. Extraction du champ avec Python")
+    st.write("Le script lit le fichier nettoyé avec `csv.DictReader`, récupère `contributing_factor_vehicle_1`, ignore les valeurs vides, `nan` et `Unspecified`, puis remplace les espaces par des tirets bas. Le fichier texte obtenu est `factors.txt`.")
+    st.code("""import csv
+
+input_csv = "/home/ayoub/hadoop/collisions_clean.csv"
+output_txt = "/home/ayoub/hadoop/streaming/factors.txt"
+field = "contributing_factor_vehicle_1"
+
+with open(input_csv, "r", encoding="utf-8-sig", newline="") as source, \\
+     open(output_txt, "w", encoding="utf-8") as target:
+    reader = csv.DictReader(source)
+
+    for row in reader:
+        value = (row.get(field) or "").strip()
+
+        if not value or value.lower() in {"nan", "unspecified"}:
+            continue
+
+        target.write(value.replace(" ", "_") + "\\n")
+
+print(f"Fichier généré : {output_txt}")""", language="python")
+    st.caption("Ce code présente l'étape d'extraction Python effectuée avant Hadoop. Le fichier texte contient une valeur par ligne afin que le programme WordCount puisse compter les occurrences.")
+
+    st.subheader("2. Dépôt du fichier extrait dans HDFS")
+    st.code("""hdfs dfs -mkdir -p /nyc-road-safety/factors/input
+hdfs dfs -put -f ~/hadoop/streaming/factors.txt /nyc-road-safety/factors/input/
+hdfs dfs -ls -h /nyc-road-safety/factors/input/""", language="bash")
+
+    st.subheader("3. Exécution du WordCount avec Hadoop")
     st.code("""hadoop jar "$HADOOP_HOME/share/hadoop/mapreduce/hadoop-mapreduce-examples-3.5.0.jar" \\
   wordcount \\
   /nyc-road-safety/factors/input \\
   /nyc-road-safety/factors/output
 
-hdfs dfs -cat /nyc-road-safety/factors/output/part-r-00000
-sort -k2,2nr factors_wordcount_unsorted.txt > factors_wordcount_sorted.txt
+hdfs dfs -cat /nyc-road-safety/factors/output/part-r-00000""", language="bash")
+    st.write("Hadoop lit le fichier texte dans HDFS, compte les occurrences de chaque facteur et écrit le résultat dans `part-r-00000`.")
+
+    st.subheader("4. Récupération, tri et visualisation")
+    st.code("""hdfs dfs -get /nyc-road-safety/factors/output/part-r-00000 \\
+  reports/wordcount/factors_wordcount_unsorted.txt
+
+sort -k2,2nr reports/wordcount/factors_wordcount_unsorted.txt \\
+  > reports/wordcount/factors_wordcount_sorted.txt
+
 python scripts/plot_wordcount.py""", language="bash")
+    st.write("Le fichier brut récupéré depuis HDFS est conservé comme sortie non triée. La commande `sort -k2,2nr` trie ensuite les lignes selon la deuxième colonne (fréquence numérique) en ordre décroissant. Le script Matplotlib produit le graphique du Top 20.")
+
     path = REPORTS_DIR / "wordcount" / "factors_wordcount_sorted.txt"
     if path.exists():
-        wc = pd.read_csv(path, sep="\t", header=None, names=["Facteur contributif", "Occurrences"])
+        wc = pd.read_csv(path, sep="\\t", header=None, names=["Facteur contributif", "Occurrences"])
         st.subheader("Résultats triés par fréquence")
         st.dataframe(wc.head(20), hide_index=True, use_container_width=True)
         st.bar_chart(wc.head(15).set_index("Facteur contributif"))
@@ -277,7 +292,8 @@ python scripts/plot_wordcount.py""", language="bash")
         st.image(str(image_path), caption="Top 20 des facteurs contributifs — Matplotlib", use_container_width=True)
     st.caption("Les libellés sont conservés tels qu'ils apparaissent dans la source : les variantes orthographiques et de casse ne sont pas fusionnées.")
     st.subheader("Fichiers de résultats")
-    st.code("reports/wordcount/factors_wordcount_unsorted.txt\nreports/wordcount/factors_wordcount_sorted.txt\nreports/wordcount/wordcount_top20_factors.png", language="text")
+    st.code("reports/wordcount/factors_wordcount_unsorted.txt\\nreports/wordcount/factors_wordcount_sorted.txt\\nreports/wordcount/wordcount_top20_factors.png", language="text")
+
 
 elif page == "Hadoop Streaming":
     st.write("Deux traitements ont été exécutés sur le fichier CSV stocké dans HDFS. Le projet utilise exactement deux Mappers spécifiques et un Reducer partagé, réutilisé pour les deux jobs.")
