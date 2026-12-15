@@ -54,6 +54,7 @@ def show_file(relative_path, language="python"):
         st.caption(f"Fichier non disponible : {relative_path}")
 
 with st.sidebar:
+    st.image("https://ismagi.ma/wp-content/uploads/2022/09/Vmain-header-logo-ismagi1-21.png", width=190)
     st.markdown("## 🎓 Big Data et NoSQL")
     st.caption("Rapport de projet · Module Big Data et NoSQL")
     st.divider()
@@ -296,36 +297,120 @@ python scripts/plot_wordcount.py""", language="bash")
 
 
 elif page == "Hadoop Streaming":
-    st.write("Deux traitements ont été exécutés sur le fichier CSV stocké dans HDFS. Le projet utilise exactement deux Mappers spécifiques et un Reducer partagé, réutilisé pour les deux jobs.")
-    st.subheader("Architecture des traitements")
+    st.write("Deux traitements distribués ont été exécutés sur le fichier nettoyé stocké dans HDFS. Ils utilisent deux Mappers spécialisés et un seul Reducer partagé. Hadoop Streaming relie les scripts Python à MapReduce via les flux standard : le Mapper lit les lignes CSV depuis l'entrée standard et émet des couples clé/valeur ; le framework trie et regroupe les clés ; le Reducer additionne les valeurs d'une même clé.")
+
+    st.subheader("1. Architecture et logique de traitement")
     st.markdown("""
-    - **Mapper 1 — collisions :** émet la clé composite `BOROUGH|collisions` et la valeur `1` pour chaque ligne dont le borough est renseigné.
-    - **Mapper 2 — impacts humains :** émet deux couples par ligne : `BOROUGH|injured` avec le nombre de blessés et `BOROUGH|killed` avec le nombre de décès.
-    - **Reducer partagé :** additionne les valeurs entières associées à chaque clé et restitue le borough, l'indicateur et le total.
+    **Job 1 — Nombre de collisions par borough**
+    - Le Mapper lit chaque ligne CSV avec `csv.reader`, ignore l'en-tête et les lignes incomplètes.
+    - Il récupère le borough (3e colonne), le normalise en majuscules et ignore les boroughs vides.
+    - Il émet la clé `BOROUGH|collisions` avec la valeur `1`.
+    - Le Reducer additionne les valeurs et produit le nombre de collisions par borough.
+
+    **Job 2 — Personnes blessées et décédées par borough**
+    - Le Mapper récupère le borough, le nombre de personnes blessées (colonne 11) et le nombre de personnes décédées (colonne 12).
+    - Il émet deux couples : `BOROUGH|injured\tvaleur` et `BOROUGH|killed\tvaleur`.
+    - Le même Reducer partagé additionne séparément les valeurs de chaque indicateur.
+
+    **Reducer partagé**
+    - Lit les couples séparés par une tabulation.
+    - Cumule les valeurs entières tant que la clé reste identique.
+    - Produit trois colonnes : borough, indicateur et total.
     """)
-    collisions = load_tsv("streaming/collisions_by_borough.tsv", ["Borough", "Indicateur", "Valeur"])
-    impacts = load_tsv("streaming/injuries_by_borough.tsv", ["Borough", "Indicateur", "Valeur"])
-    if collisions is not None:
-        st.subheader("Job 1 — Nombre de collisions par borough")
-        st.dataframe(collisions, hide_index=True, use_container_width=True)
-        st.bar_chart(collisions.set_index("Borough")["Valeur"])
-    if impacts is not None:
-        st.subheader("Job 2 — Personnes blessées et décédées par borough")
-        pivot = impacts.pivot(index="Borough", columns="Indicateur", values="Valeur").reset_index()
-        st.dataframe(pivot, hide_index=True, use_container_width=True)
-        st.bar_chart(pivot.set_index("Borough")[["injured", "killed"]])
-    st.subheader("Validation manuelle sur un petit échantillon")
-    st.write("Un échantillon synthétique de trois enregistrements a été envoyé aux Mappers puis au Reducer partagé. Les sorties obtenues correspondent aux résultats attendus calculés manuellement.")
-    st.markdown("**Job collisions — sortie attendue et obtenue**")
-    st.code("BRONX\t1\nBROOKLYN\t2", language="text")
-    st.markdown("**Job impacts — sortie attendue et obtenue**")
-    st.code("BRONX\tinjured\t2\nBRONX\tkilled\t0\nBROOKLYN\tinjured\t3\nBROOKLYN\tkilled\t1", language="text")
-    st.subheader("Codes sources exécutés")
+    st.caption("Les indices des colonnes correspondent au CSV nettoyé : borough à l'index 2, personnes blessées à l'index 10 et personnes décédées à l'index 11 (indexation Python à partir de zéro).")
+
+    st.subheader("2. Préparation des scripts")
+    st.write("Les trois scripts Python sont présents dans le dépôt. Les options `-file` de Hadoop Streaming les distribuent aux tâches exécutées par YARN.")
+    st.code("""chmod +x mapper/mapper_collisions.py
+chmod +x mapper/mapper_injuries.py
+chmod +x reducer/reducer.py
+
+ls -l mapper/ reducer/""", language="bash")
+    st.markdown("**Fichiers utilisés**")
     for title, path in [("Mapper — collisions", "mapper/mapper_collisions.py"), ("Mapper — blessés et décès", "mapper/mapper_injuries.py"), ("Reducer partagé", "reducer/reducer.py")]:
         st.markdown(f"**{title}**")
         show_file(path)
-    st.write("Les résultats complets ont également été comparés à un calcul de référence avec Pandas ; les agrégats concordent.")
-    st.caption("Fichiers : reports/streaming/collisions_by_borough.tsv, reports/streaming/injuries_by_borough.tsv et les graphiques PNG du même répertoire.")
+
+    st.subheader("3. Job 1 — Calcul des collisions par borough")
+    st.write("Le résultat est écrit dans un répertoire HDFS dédié. Le répertoire de sortie doit être supprimé avant de relancer le job, car Hadoop refuse d'écraser un output existant.")
+    st.code("""hdfs dfs -rm -r -f /nyc-road-safety/streaming/output/collisions
+
+hadoop jar "$HADOOP_HOME/share/hadoop/tools/lib/hadoop-streaming-3.5.0.jar" \\
+  -input /nyc-road-safety/input/collisions_clean.csv \\
+  -output /nyc-road-safety/streaming/output/collisions \\
+  -mapper "python3 mapper_collisions.py" \\
+  -reducer "python3 reducer.py" \\
+  -file mapper/mapper_collisions.py \\
+  -file reducer/reducer.py""", language="bash")
+    st.markdown("**Lecture de la sortie HDFS**")
+    st.code("hdfs dfs -cat /nyc-road-safety/streaming/output/collisions/part-00000", language="bash")
+    collisions = load_tsv("streaming/collisions_by_borough.tsv", ["Borough", "Indicateur", "Valeur"])
+    if collisions is not None:
+        st.dataframe(collisions, hide_index=True, use_container_width=True)
+        st.bar_chart(collisions.set_index("Borough")["Valeur"])
+
+    st.subheader("4. Job 2 — Blessés et décès par borough")
+    st.code("""hdfs dfs -rm -r -f /nyc-road-safety/streaming/output/injuries
+
+hadoop jar "$HADOOP_HOME/share/hadoop/tools/lib/hadoop-streaming-3.5.0.jar" \\
+  -input /nyc-road-safety/input/collisions_clean.csv \\
+  -output /nyc-road-safety/streaming/output/injuries \\
+  -mapper "python3 mapper_injuries.py" \\
+  -reducer "python3 reducer.py" \\
+  -file mapper/mapper_injuries.py \\
+  -file reducer/reducer.py""", language="bash")
+    st.markdown("**Lecture de la sortie HDFS**")
+    st.code("hdfs dfs -cat /nyc-road-safety/streaming/output/injuries/part-00000", language="bash")
+    impacts = load_tsv("streaming/injuries_by_borough.tsv", ["Borough", "Indicateur", "Valeur"])
+    if impacts is not None:
+        pivot = impacts.pivot(index="Borough", columns="Indicateur", values="Valeur").reset_index()
+        st.dataframe(pivot, hide_index=True, use_container_width=True)
+        st.bar_chart(pivot.set_index("Borough")[["injured", "killed"]])
+
+    st.subheader("5. Résultats et validation")
+    st.write("Les deux jobs ont été exécutés avec succès sur le fichier complet. Les résultats ont été récupérés depuis HDFS, enregistrés dans les fichiers TSV du projet, puis comparés à un calcul de référence avec Pandas : les agrégats concordent.")
+    st.markdown("**Job 1 — collisions**")
+    st.code("""BRONX          244609
+BROOKLYN       524897
+MANHATTAN      358848
+QUEENS         440635
+STATEN ISLAND   68174""", language="text")
+    st.markdown("**Job 2 — blessés et décès**")
+    st.code("""BRONX          injured  90509
+BRONX          killed     379
+BROOKLYN       injured 192209
+BROOKLYN       killed     784
+MANHATTAN      injured  87088
+MANHATTAN      killed     447
+QUEENS         injured 148868
+QUEENS         killed     672
+STATEN ISLAND  injured  21331
+STATEN ISLAND  killed     116""", language="text")
+
+    st.subheader("6. Validation manuelle sur un petit échantillon")
+    st.write("Un échantillon synthétique a également été envoyé aux Mappers puis au Reducer partagé. Les sorties obtenues correspondent aux résultats attendus calculés manuellement.")
+    st.markdown("**Job collisions — sortie attendue et obtenue**")
+    st.code("BRONX\\t1\\nBROOKLYN\\t2", language="text")
+    st.markdown("**Job impacts — sortie attendue et obtenue**")
+    st.code("BRONX\\tinjured\\t2\\nBRONX\\tkilled\\t0\\nBROOKLYN\\tinjured\\t3\\nBROOKLYN\\tkilled\\t1", language="text")
+
+    st.subheader("7. Fichiers de résultats et visualisations")
+    st.markdown("""
+    - `reports/streaming/collisions_by_borough.tsv`
+    - `reports/streaming/injuries_by_borough.tsv`
+    - `reports/streaming/collisions_by_borough.png`
+    - `reports/streaming/injuries_by_borough.png`
+    - `reports/streaming/killed_by_borough.png`
+    """)
+    st.code("python scripts/plot_streaming.py", language="bash")
+    for filename, caption in [
+        ("collisions_by_borough.png", "Nombre de collisions par borough"),
+        ("injuries_by_borough.png", "Nombre de personnes blessées par borough"),
+        ("killed_by_borough.png", "Nombre de personnes décédées par borough"),
+    ]:
+        image_path = REPORTS_DIR / "streaming" / filename
+        if image_path.exists():
+            st.image(str(image_path), caption=caption, use_container_width=True)
 
 elif page == "MongoDB & NoSQL":
     st.write("Les résultats des deux traitements Hadoop Streaming sont regroupés dans MongoDB : un document représente un borough de New York.")
