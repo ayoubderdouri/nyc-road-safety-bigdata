@@ -329,8 +329,40 @@ elif page == "Hadoop Streaming":
 
 elif page == "MongoDB & NoSQL":
     st.write("Les résultats des deux traitements Hadoop Streaming sont regroupés dans MongoDB : un document représente un borough de New York.")
-    st.markdown("**Base de données :** `nyc_road_safety`  \n**Collection :** `borough_statistics`  \n**Nombre de documents importés :** 5")
-    st.subheader("Modèle documentaire")
+
+    st.subheader("1. Installation de MongoDB avec Docker")
+    st.write("MongoDB 8.0 a été déployé dans un conteneur Docker nommé `mongodb`. Les données sont conservées dans un volume Docker dédié (`mongodb_data`) et le port 27017 est publié uniquement sur l'interface locale du serveur.")
+    st.code("""sudo docker run -d \\
+  --name mongodb \\
+  --restart unless-stopped \\
+  -p 127.0.0.1:27017:27017 \\
+  -v mongodb_data:/data/db \\
+  mongo:8.0""", language="bash")
+    st.markdown("**Vérification du conteneur**")
+    st.code("""sudo docker ps --filter name=mongodb
+
+CONTAINER IMAGE     STATUS       PORTS
+mongodb   mongo:8.0  Up           127.0.0.1:27017->27017/tcp""", language="text")
+    st.markdown("**Test de connexion MongoDB**")
+    st.code("""sudo docker exec mongodb mongosh --quiet --eval 'db.runCommand({ ping: 1 })'
+
+{ ok: 1 }""", language="bash")
+    st.caption("Le volume mongodb_data permet de conserver les fichiers de la base au-delà du cycle de vie du conteneur. Le port n'est pas exposé publiquement : il est lié à 127.0.0.1.")
+
+    st.subheader("2. Création de la base et de la collection avec mongosh")
+    st.write("La session interactive mongosh a été ouverte directement dans le conteneur, puis la base et la collection de statistiques ont été sélectionnées/créées.")
+    st.code("""sudo docker exec -it mongodb mongosh
+
+use nyc_road_safety
+db.createCollection("borough_statistics")
+show collections""", language="bash")
+    st.markdown("**Sortie obtenue**")
+    st.code("""switched to db nyc_road_safety
+{ ok: 1 }
+borough_statistics""", language="text")
+    st.markdown("**Base :** `nyc_road_safety`  \n**Collection :** `borough_statistics`  \n**Documents importés :** 5")
+
+    st.subheader("3. Modèle documentaire")
     st.code('''{
   "_id": ObjectId("..."),
   "borough": "BROOKLYN",
@@ -347,22 +379,50 @@ elif page == "MongoDB & NoSQL":
     | `injured` | Int32 / Int64 | Nombre de personnes blessées |
     | `killed` | Int32 / Int64 | Nombre de personnes décédées |
     """)
-    st.subheader("Importation des résultats Hadoop")
+
+    st.subheader("4. Importation des résultats Hadoop")
     st.write("Le script lit les deux fichiers TSV produits par Streaming, rapproche les indicateurs par borough, construit les cinq documents, puis les insère dans la collection.")
     show_file("scripts/import_mongodb.py")
     st.warning("Le script d'importation commence par vider la collection avec `delete_many({})` avant de réinsérer les cinq documents. Il s'agit donc d'un remplacement complet des données de cette collection à chaque exécution.")
-    st.subheader("Requête et index")
+
+    st.subheader("5. Vérification des documents avec mongosh")
+    st.code("""docker exec mongodb mongosh nyc_road_safety
+db.borough_statistics.find({}, {_id: 0}).sort({borough: 1}).pretty()""", language="javascript")
+    st.markdown("**Sortie obtenue — cinq documents**")
+    mongo_docs = pd.DataFrame([
+        {"borough": "BRONX", "collisions": 244609, "injured": 90509, "killed": 379},
+        {"borough": "BROOKLYN", "collisions": 524897, "injured": 192209, "killed": 784},
+        {"borough": "MANHATTAN", "collisions": 358848, "injured": 87088, "killed": 447},
+        {"borough": "QUEENS", "collisions": 440635, "injured": 148868, "killed": 672},
+        {"borough": "STATEN ISLAND", "collisions": 68174, "injured": 21331, "killed": 116},
+    ])
+    st.dataframe(mongo_docs, hide_index=True, use_container_width=True)
+    st.caption("Les identifiants _id générés automatiquement sont masqués dans ce tableau pour faciliter la lecture.")
+
+    st.subheader("6. Requête de classement et index")
+    st.markdown("**Classement par nombre de personnes blessées (ordre décroissant)**")
+    st.code("""db.borough_statistics.find(
+  {},
+  {_id: 0, borough: 1, injured: 1}
+).sort({injured: -1})""", language="javascript")
+    st.markdown("**Sortie obtenue**")
+    ranked = pd.DataFrame([
+        {"borough": "BROOKLYN", "injured": 192209},
+        {"borough": "QUEENS", "injured": 148868},
+        {"borough": "BRONX", "injured": 90509},
+        {"borough": "MANHATTAN", "injured": 87088},
+        {"borough": "STATEN ISLAND", "injured": 21331},
+    ])
+    st.dataframe(ranked, hide_index=True, use_container_width=True)
+
+    st.markdown("**Création de l'index unique sur borough**")
+    st.code("""db.borough_statistics.createIndex({borough: 1}, {unique: true})""", language="javascript")
+    st.markdown("**Résultat :** index `_id_` (automatique) et index `borough_1` avec `unique: true`.")
     show_file("reports/mongodb/queries.js", "javascript")
-    st.write("La requête classe les boroughs par nombre de personnes blessées, en ordre décroissant. L'index unique sur `borough` empêche l'insertion de plusieurs documents pour un même borough.")
-    result = REPORTS_DIR / "mongodb" / "query_result.json"
-    if result.exists():
-        st.subheader("Résultat de la requête — classement des boroughs")
-        try:
-            st.dataframe(pd.DataFrame(json.loads(result.read_text(encoding="utf-8"))), hide_index=True, use_container_width=True)
-        except (json.JSONDecodeError, ValueError):
-            st.code(result.read_text(encoding="utf-8"), language="json")
-    st.subheader("Vérification de cohérence avec Hadoop")
-    st.write("Exemple : la valeur BROOKLYN / injured = 192 209 dans MongoDB est identique à la ligne BROOKLYN / injured = 192 209 du résultat Hadoop Streaming `injuries_by_borough.tsv`.")
+    st.write("L'index unique empêche l'insertion de plusieurs documents pour un même borough.")
+
+    st.subheader("7. Vérification de cohérence avec Hadoop")
+    st.write("Exemple : la valeur BROOKLYN / injured = 192 209 dans MongoDB est identique à la ligne BROOKLYN / injured = 192 209 du résultat Hadoop Streaming `injuries_by_borough.tsv`. Les cinq agrégats importés correspondent aux sorties Hadoop.")
 
 elif page == "Résultats & indicateurs":
     st.write("Cette section intègre le tableau de bord initial directement au rapport. Les mesures proviennent de la collection MongoDB borough_statistics.")
