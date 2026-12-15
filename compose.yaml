@@ -1,0 +1,18 @@
+services:
+  report:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: nyc-road-safety-report
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8050:8501"
+    environment:
+      MONGODB_URI: mongodb://mongodb:27017/
+    networks:
+      - nyc-road-safety-network
+
+networks:
+  nyc-road-safety-network:
+    external: true
+    name: nyc-road-safety-network
