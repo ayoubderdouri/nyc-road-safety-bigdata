@@ -44,6 +44,17 @@ def clean() -> pd.DataFrame:
     # Keep collision_id as text to avoid numeric precision loss.
     df["collision_id"] = df["collision_id"].astype("string").str.strip()
 
+    # Some source coordinate values use a comma as the decimal separator
+    # (e.g. 40,696198). Normalize only these two columns before conversion.
+    for column in ("latitude", "longitude"):
+        if column in df.columns:
+            df[column] = (
+                df[column]
+                .astype("string")
+                .str.strip()
+                .str.replace(",", ".", regex=False)
+            )
+
     for column in NUMERIC_COLUMNS:
         if column in df.columns:
             df[column] = pd.to_numeric(df[column], errors="coerce")
