@@ -1,0 +1,7 @@
+[
+  { borough: 'BROOKLYN', injured: 192209 },
+  { borough: 'QUEENS', injured: 148868 },
+  { borough: 'BRONX', injured: 90509 },
+  { borough: 'MANHATTAN', injured: 87088 },
+  { borough: 'STATEN ISLAND', injured: 21331 }
+]
