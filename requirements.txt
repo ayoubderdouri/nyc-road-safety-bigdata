@@ -8,3 +8,4 @@ folium>=0.19,<1
 streamlit>=1.41,<2
 python-dotenv>=1.0,<2
 tqdm>=4.67,<5
+pymongo>=4.10,<5
