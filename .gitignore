@@ -13,7 +13,6 @@ data/processed/**
 !data/processed/.gitkeep
 
 # Generated reports
-reports/*
 !reports/.gitkeep
 
 # IDE / OS

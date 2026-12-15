@@ -1,0 +1,14 @@
+{
+  "raw_rows": 2312315,
+  "cleaned_rows": 2312315,
+  "rows_removed_net": 0,
+  "rows_retained_percent": 100.0,
+  "raw_columns": 29,
+  "cleaned_columns": 36,
+  "common_columns_compared": 29,
+  "raw_missing_values_total": 19722624,
+  "cleaned_missing_values_total": 19722575,
+  "raw_duplicate_collision_ids": 0,
+  "cleaned_duplicate_collision_ids": 0,
+  "method": "Missing values are compared only on columns common to raw and cleaned files. Derived columns are excluded. Rows removed is the net difference between input and output row counts."
+}
