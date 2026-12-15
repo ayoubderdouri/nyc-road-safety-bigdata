@@ -367,7 +367,39 @@ hadoop jar "$HADOOP_HOME/share/hadoop/tools/lib/hadoop-streaming-3.5.0.jar" \\
         st.dataframe(pivot, hide_index=True, use_container_width=True)
         st.bar_chart(pivot.set_index("Borough")[["injured", "killed"]])
 
-    st.subheader("5. Résultats et validation")
+    st.subheader("5. Vérification des fichiers de sortie dans HDFS")
+    st.write("Après chaque exécution, les résultats sont enregistrés dans un répertoire HDFS. La commande `-ls` permet de vérifier la présence des fichiers de sortie et de `_SUCCESS`, tandis que `-cat` affiche le contenu de la partition produite par le Reducer.")
+    st.markdown("**Vérifier les deux répertoires de sortie**")
+    st.code("""hdfs dfs -ls /nyc-road-safety/streaming/output
+hdfs dfs -ls /nyc-road-safety/streaming/output/collisions
+hdfs dfs -ls /nyc-road-safety/streaming/output/injuries""", language="bash")
+    st.caption("La vérification réalisée a confirmé la présence des deux répertoires collisions et injuries. Chaque sortie contient le fichier de résultat part-00000 ainsi que le marqueur _SUCCESS, qui indique que le job Hadoop s'est terminé avec succès.")
+
+    st.markdown("**Résultat réel — collisions par borough**")
+    st.code("""hdfs dfs -cat /nyc-road-safety/streaming/output/collisions/part-00000
+
+BRONX          collisions      244609
+BROOKLYN       collisions      524897
+MANHATTAN      collisions      358848
+QUEENS         collisions      440635
+STATEN ISLAND  collisions       68174""", language="text")
+
+    st.markdown("**Résultat réel — personnes blessées et décédées**")
+    st.code("""hdfs dfs -cat /nyc-road-safety/streaming/output/injuries/part-00000
+
+BRONX          injured          90509
+BRONX          killed             379
+BROOKLYN       injured         192209
+BROOKLYN       killed             784
+MANHATTAN      injured          87088
+MANHATTAN      killed             447
+QUEENS         injured         148868
+QUEENS         killed             672
+STATEN ISLAND  injured          21331
+STATEN ISLAND  killed             116""", language="text")
+    st.caption("Les valeurs ci-dessus sont les sorties affichées par HDFS pour les fichiers part-00000 des deux traitements. Elles sont également reprises dans les fichiers TSV du dépôt et dans la section MongoDB.")
+
+    st.subheader("6. Résultats et validation")
     st.write("Les deux jobs ont été exécutés avec succès sur le fichier complet. Les résultats ont été récupérés depuis HDFS, enregistrés dans les fichiers TSV du projet, puis comparés à un calcul de référence avec Pandas : les agrégats concordent.")
     st.markdown("**Job 1 — collisions**")
     st.code("""BRONX          244609
