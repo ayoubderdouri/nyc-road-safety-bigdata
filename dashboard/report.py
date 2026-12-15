@@ -181,11 +181,69 @@ elif page == "Dataset & préparation des données":
         st.caption("Ces commandes exécutent respectivement le nettoyage, le rapport qualité et la comparaison. Le fichier brut reste séparé du fichier nettoyé.")
 
 elif page == "Architecture Hadoop & HDFS":
-    st.markdown("- **Hadoop :** 3.5.0\n- **Système :** Ubuntu Server 24.04.5 LTS, ARM64\n- **Java :** OpenJDK 17\n- **Chemin HDFS :** /nyc-road-safety/input/collisions_clean.csv\n- **Taille :** 599 612 514 octets\n- **Taille de bloc :** 128 MiB\n- **Nombre de blocs :** 5\n- **Facteur de réplication :** 1\n- **DataNodes :** 1")
-    st.info("Avec un seul DataNode, HDFS ne peut pas placer plusieurs répliques d’un bloc sur des nœuds distincts. Le facteur de réplication 1 correspond à la topologie utilisée.")
-    st.subheader("Commandes HDFS")
-    st.code("hdfs dfs -mkdir -p /nyc-road-safety/input\nhdfs dfs -put -f collisions_clean.csv /nyc-road-safety/input/\nhdfs dfs -ls -h /nyc-road-safety/input\nhdfs fsck /nyc-road-safety/input/collisions_clean.csv -files -blocks -locations", language="bash")
-    st.caption("Les captures de la sortie fsck et de l’interface NameNode seront ajoutées aux preuves du rapport.")
+    st.write("Cette section présente le stockage du fichier nettoyé dans HDFS et les vérifications réalisées sur les blocs, leur taille, leur réplication et leur emplacement physique.")
+
+    st.subheader("1. Configuration du cluster")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Version Hadoop", "3.5.0")
+    c2.metric("DataNodes actifs", "1")
+    c3.metric("Facteur de réplication", "1")
+    c4.metric("État HDFS", "HEALTHY")
+    st.markdown("""
+    - **Système serveur :** Ubuntu 24.04.5 LTS — ARM64.
+    - **Java :** OpenJDK 17.
+    - **NameNode :** actif ; interface Web sur le port 9870.
+    - **DataNode :** `127.0.0.1:9002`.
+    - **Chemin HDFS du dataset :** `/nyc-road-safety/input/collisions_clean.csv`.
+    """)
+
+    st.subheader("2. Fichier stocké dans HDFS")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Taille exacte", "599 612 514 octets")
+    c2.metric("Taille affichée par HDFS", "571,8 MiB")
+    c3.metric("Nombre de blocs", "5")
+    st.code("""hdfs dfs -mkdir -p /nyc-road-safety/input
+hdfs dfs -put -f data/processed/collisions_clean.csv /nyc-road-safety/input/
+hdfs dfs -ls -h /nyc-road-safety/input/""", language="bash")
+    st.caption("Le fichier est stocké sous le chemin HDFS indiqué ci-dessus. La taille lisible affichée par la commande ls est 571,8 MiB.")
+
+    st.subheader("3. Vérification de la taille des blocs et de la réplication")
+    st.code("""hdfs getconf -confKey dfs.blocksize
+hdfs getconf -confKey dfs.replication
+hdfs fsck /nyc-road-safety/input/collisions_clean.csv -files -blocks -locations""", language="bash")
+    block_data = pd.DataFrame([
+        {"Bloc": "blk_1073741841_1017", "Taille (octets)": 134217728, "Emplacement": "127.0.0.1:9002", "Type stockage": "DISK", "Répliques actives": 1},
+        {"Bloc": "blk_1073741842_1018", "Taille (octets)": 134217728, "Emplacement": "127.0.0.1:9002", "Type stockage": "DISK", "Répliques actives": 1},
+        {"Bloc": "blk_1073741843_1019", "Taille (octets)": 134217728, "Emplacement": "127.0.0.1:9002", "Type stockage": "DISK", "Répliques actives": 1},
+        {"Bloc": "blk_1073741844_1020", "Taille (octets)": 134217728, "Emplacement": "127.0.0.1:9002", "Type stockage": "DISK", "Répliques actives": 1},
+        {"Bloc": "blk_1073741845_1021", "Taille (octets)": 62741602, "Emplacement": "127.0.0.1:9002", "Type stockage": "DISK", "Répliques actives": 1},
+    ])
+    st.markdown("La configuration retournée par Hadoop est : `dfs.blocksize = 134217728` octets (128 MiB) et `dfs.replication = 1`.")
+    st.dataframe(block_data, hide_index=True, use_container_width=True)
+    st.caption("Les quatre premiers blocs ont chacun 128 MiB. Le cinquième bloc contient les 62 741 602 octets restants. Chaque bloc possède une seule réplique, stockée sur le DataNode 127.0.0.1:9002, sur disque (DISK).")
+    
+    st.subheader("4. État du système de fichiers")
+    h1, h2, h3 = st.columns(3)
+    h1.metric("Blocs manquants", "0")
+    h2.metric("Blocs corrompus", "0")
+    h3.metric("Racks / DataNodes", "1 / 1")
+    st.success("Résultat de la vérification fsck : HEALTHY. Les cinq blocs sont présents et disposent chacun d'une réplique active.")
+    st.markdown("""
+    **Pourquoi une réplication supérieure à 1 n'a-t-elle pas été utilisée ?**
+
+    Le cluster de ce projet ne comporte qu'un seul DataNode. HDFS ne peut donc pas placer plusieurs copies indépendantes d'un même bloc sur des machines distinctes. Le facteur 1 correspond à la topologie réellement disponible ; il ne permet pas de démontrer la tolérance à la panne d'un DataNode.
+    """)
+
+    st.subheader("5. Vérification de l'interface Web")
+    st.markdown("""
+    Deux vues de l'interface NameNode ont été consultées pendant la vérification :
+    - **Overview :** confirme Hadoop 3.5.0, le NameNode actif et l'état général du cluster.
+    - **DataNodes :** affiche un seul DataNode (`127.0.0.1:9002`), une capacité totale d'environ 44,07 GB et 990,77 MB utilisés. Le compteur de 38 blocs affiché sur cette page concerne l'ensemble des fichiers HDFS du cluster, et non uniquement le dataset du projet.
+    """)
+    st.caption("Interface NameNode : http://localhost:9870 — section DataNodes pour vérifier le nœud actif.")
+
+    st.subheader("6. Bilan HDFS")
+    st.write("Le fichier nettoyé de 599 612 514 octets a été transféré dans HDFS et réparti en cinq blocs. La vérification fsck confirme que les cinq blocs sont disponibles, sans bloc manquant ni corrompu. La réplication reste limitée à une copie par bloc en raison de la présence d'un seul DataNode.")
 
 elif page == "WordCount":
     st.write("WordCount a été appliqué au champ `contributing_factor_vehicle_1` du fichier nettoyé. Une étape d'extraction CSV a produit un fichier texte contenant une valeur par ligne ; les valeurs vides et `Unspecified` ont été écartées.")
