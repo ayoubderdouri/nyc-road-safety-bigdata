@@ -89,46 +89,96 @@ if page == "Présentation du projet":
     st.markdown("**Python · Pandas · Matplotlib · Hadoop 3.5.0 · HDFS · Hadoop Streaming · MongoDB 8.0 · PyMongo · Streamlit**")
 
 elif page == "Dataset & préparation des données":
-    st.write("Cette étape présente la source, la structure du fichier et les contrôles réalisés avant les traitements distribués. Le fichier brut est conservé séparément du fichier nettoyé.")
-    st.subheader("Source et périmètre")
-    st.markdown("- **Source :** NYC Open Data – Motor Vehicle Collisions - Crashes (NYPD).\n- **Identifiant :** h9gi-nx95.\n- **Format :** CSV.\n- **Période :** du 1er juillet 2012 au 10 décembre 2026.\n- **Unité d’observation :** un enregistrement de collision.")
-    st.markdown("[Consulter la fiche officielle du dataset](https://data.cityofnewyork.us/Public-Safety/Motor-Vehicle-Collisions-Crashes/h9gi-nx95/about_data)")
+    st.write("Cette section documente la source, la préparation du fichier et les contrôles qualité effectués avant les traitements Hadoop.")
+
+    st.subheader("1. Source et description des données")
+    st.markdown("""
+    - **Source :** NYC Open Data — *Motor Vehicle Collisions - Crashes* (données déclarées au NYPD).
+    - **Identifiant du jeu de données :** `h9gi-nx95`.
+    - **Format d'origine :** CSV.
+    - **Unité d'observation :** un enregistrement correspond à une collision déclarée.
+    - **Période observée dans le fichier préparé :** du 1er juillet 2012 au 10 décembre 2026.
+    - **Fichier brut :** `data/raw/dataset.csv`.
+    - **Fichier nettoyé :** `data/processed/collisions_clean.csv`.
+    """)
+    st.markdown("[Fiche officielle du jeu de données](https://data.cityofnewyork.us/Public-Safety/Motor-Vehicle-Collisions-Crashes/h9gi-nx95/about_data)")
+    st.markdown("**Principaux champs utilisés :** identifiant et date/heure de collision, borough, code postal, coordonnées géographiques, nombres de personnes blessées ou décédées, facteurs contributifs et types de véhicules.")
+
     summary = load_json("before_after_summary.json")
     quality = load_json("data_quality.json")
+
+    st.subheader("2. Séparation des fichiers et volume")
     if summary:
-        st.subheader("Comparaison avant / après nettoyage")
-        cols = st.columns(4)
-        cols[0].metric("Lignes brutes", f"{summary['raw_rows']:,}".replace(",", " "))
-        cols[1].metric("Lignes nettoyées", f"{summary['cleaned_rows']:,}".replace(",", " "))
-        cols[2].metric("Variation nette", summary["rows_removed_net"])
-        cols[3].metric("Lignes conservées", f"{summary['rows_retained_percent']:.1f}%")
-        st.write(f"Le fichier brut contient {summary['raw_columns']} colonnes et le fichier préparé {summary['cleaned_columns']} colonnes. La comparaison des valeurs manquantes porte uniquement sur les {summary['common_columns_compared']} colonnes communes ; les variables dérivées sont exclues.")
-        a, b = st.columns(2)
-        a.metric("Valeurs manquantes avant", f"{summary['raw_missing_values_total']:,}".replace(",", " "))
-        b.metric("Valeurs manquantes après", f"{summary['cleaned_missing_values_total']:,}".replace(",", " "))
-        st.caption("Le nombre net de lignes est inchangé. Certaines valeurs numériques manquantes ont été corrigées sans suppression de lignes.")
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Lignes avant", f"{summary['raw_rows']:,}".replace(",", " "))
+        c2.metric("Lignes après", f"{summary['cleaned_rows']:,}".replace(",", " "))
+        c3.metric("Colonnes avant", summary["raw_columns"])
+        c4.metric("Colonnes après", summary["cleaned_columns"])
+        st.write(f"Le fichier préparé conserve {summary['rows_retained_percent']:.2f} % des lignes selon la comparaison des effectifs. Le nombre net de lignes supprimées est de {summary['rows_removed_net']:,}.")
+        st.caption(f"La comparaison des valeurs manquantes porte sur {summary['common_columns_compared']} colonnes communes aux deux fichiers ; les colonnes dérivées du nettoyage ne sont pas incluses.")
+    else:
+        st.warning("Le fichier reports/before_after_summary.json est absent.")
+
+    st.subheader("3. Méthode de nettoyage et décisions")
+    st.markdown("""
+    Le script de préparation applique les opérations suivantes :
+    1. Normalisation des noms de colonnes (minuscules, espaces et caractères spéciaux remplacés par des tirets bas).
+    2. Conservation de `collision_id` comme texte afin d'éviter une perte de précision.
+    3. Normalisation du séparateur décimal des coordonnées, puis conversion des champs numériques.
+    4. Conversion de `crash_date` en date ; nettoyage des chaînes et transformation des chaînes vides en valeurs manquantes.
+    5. Suppression des doublons sur `collision_id`, puis exclusion des lignes sans identifiant ou sans date valide.
+    6. Création de variables dérivées : année, mois, année-mois, jour de la semaine, heure, indicateur de blessure/décès et score de gravité.
+    7. Pour les huit champs de comptage des personnes impliquées, les valeurs manquantes sont remplacées par zéro et les valeurs négatives sont ramenées à zéro.
+    """)
+    st.warning("Décision méthodologique à signaler : remplacer une valeur de comptage manquante par zéro suppose qu'aucune personne n'a été déclarée blessée ou décédée. Cette hypothèse facilite les agrégations, mais peut sous-estimer les nombres si la donnée était réellement inconnue. Elle doit donc être mentionnée comme limite.")
+    
+    st.subheader("4. Vérification des doublons, valeurs manquantes et valeurs atypiques")
     if quality:
-        st.subheader("Contrôles de qualité")
         q1, q2, q3 = st.columns(3)
-        q1.metric("Identifiants dupliqués", quality.get("duplicate_collision_ids", 0))
-        q2.metric("Coordonnées manquantes / hors zone", f"{quality.get('missing_or_out_of_nyc_coordinates', 0):,}".replace(",", " "))
-        q3.metric("Colonnes", quality.get("columns", 36))
-        st.write(f"Dates observées : **{quality.get('date_min')}** au **{quality.get('date_max')}**.")
+        q1.metric("Doublons d'identifiant après nettoyage", quality.get("duplicate_collision_ids", 0))
+        q2.metric("Valeurs manquantes de borough", f"{quality.get('missing_values', {}).get('borough', 0):,}".replace(",", " "))
+        q3.metric("Coordonnées manquantes ou hors zone", f"{quality.get('missing_or_out_of_nyc_coordinates', 0):,}".replace(",", " "))
+        st.write(f"Les dates valides s'étendent du **{quality.get('date_min')}** au **{quality.get('date_max')}**.")
+        st.caption("Le contrôle géographique considère comme hors zone les coordonnées en dehors des bornes latitude 40,4–41,0 et longitude -74,3–-73,6. Le compteur présenté regroupe les coordonnées manquantes et celles hors de ces bornes.")
         missing = quality.get("missing_values", {})
         if missing:
             mdf = pd.DataFrame([{"Champ": k, "Valeurs manquantes": v} for k, v in missing.items()]).sort_values("Valeurs manquantes", ascending=False)
-            st.markdown("**Champs présentant le plus de valeurs manquantes**")
+            st.markdown("**Champs avec le plus de valeurs manquantes après préparation**")
             st.dataframe(mdf.head(15), hide_index=True, use_container_width=True)
             st.bar_chart(mdf.head(12).set_index("Champ"))
-    st.subheader("Méthode et décisions de préparation")
-    st.markdown("- Conservation du fichier brut et production d’un fichier nettoyé distinct.\n- Conversion des champs numériques de comptage en valeurs numériques.\n- Normalisation des séparateurs décimaux avant conversion des coordonnées.\n- Recensement des valeurs géographiques et descriptives manquantes sans inventer de valeurs.\n- Contrôle des doublons à partir de l’identifiant de collision.")
-    detail = REPORTS_DIR / "missing_values_by_column_before_after.csv"
-    if detail.exists():
-        with st.expander("Détail des valeurs manquantes par colonne"):
-            st.dataframe(pd.read_csv(detail), hide_index=True, use_container_width=True)
-    with st.expander("Commandes de préparation et de contrôle"):
-        st.code("python scripts/01_inspect.py\npython scripts/02_clean.py", language="bash")
-        st.caption("Les commandes seront ajustées aux noms définitifs des scripts du dépôt et accompagnées des sorties réelles dans la version finale.")
+    else:
+        st.warning("Le fichier reports/data_quality.json est absent.")
+
+    if summary:
+        st.markdown("**Comparaison globale des valeurs manquantes (colonnes communes)**")
+        a, b = st.columns(2)
+        a.metric("Avant", f"{summary['raw_missing_values_total']:,}".replace(",", " "))
+        b.metric("Après", f"{summary['cleaned_missing_values_total']:,}".replace(",", " "))
+        st.caption("Les valeurs manquantes diminuent de 49 au total, sans changement net du nombre de lignes.")
+
+    st.subheader("5. Comparaison avant / après avec Matplotlib")
+    charts = [
+        ("Nombre de lignes avant et après nettoyage", "comparison_rows_before_after.png"),
+        ("Valeurs manquantes par colonne — 25 principales", "comparison_missing_values_before_after.png"),
+        ("Total des valeurs manquantes — colonnes communes", "comparison_missing_totals_before_after.png"),
+    ]
+    for caption, filename in charts:
+        chart_path = REPORTS_DIR / filename
+        if chart_path.exists():
+            st.image(str(chart_path), caption=caption, use_container_width=True)
+        else:
+            st.warning(f"Graphique Matplotlib absent : reports/{filename}")
+
+    with st.expander("Consulter le code réel de préparation et de contrôle"):
+        st.markdown("**src/clean.py — nettoyage et création du fichier préparé**")
+        show_file("src/clean.py")
+        st.markdown("**src/quality.py — contrôle qualité**")
+        show_file("src/quality.py")
+        st.markdown("**src/comparison.py — comparaison Matplotlib avant/après**")
+        show_file("src/comparison.py")
+    with st.expander("Commandes correspondant aux scripts du projet"):
+        st.code("python -m src.clean\npython -m src.quality\npython -m src.comparison", language="bash")
+        st.caption("Ces commandes exécutent respectivement le nettoyage, le rapport qualité et la comparaison. Le fichier brut reste séparé du fichier nettoyé.")
 
 elif page == "Architecture Hadoop & HDFS":
     st.markdown("- **Hadoop :** 3.5.0\n- **Système :** Ubuntu Server 24.04.5 LTS, ARM64\n- **Java :** OpenJDK 17\n- **Chemin HDFS :** /nyc-road-safety/input/collisions_clean.csv\n- **Taille :** 599 612 514 octets\n- **Taille de bloc :** 128 MiB\n- **Nombre de blocs :** 5\n- **Facteur de réplication :** 1\n- **DataNodes :** 1")
