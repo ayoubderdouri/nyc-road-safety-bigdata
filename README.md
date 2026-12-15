@@ -1,6 +1,6 @@
 # NYC Road Safety Analysis
 
-Analyse des collisions routières à New York à partir du dataset officiel **Motor Vehicle Collisions - Crashes** (NYPD / NYC Open Data), avec une chaîne Python de préparation, contrôle qualité, analyse exploratoire et visualisation. La suite du projet intégrera Hadoop Streaming et MongoDB.
+Analyse des collisions routières à New York à partir du dataset officiel **Motor Vehicle Collisions - Crashes** (NYPD / NYC Open Data), avec une chaîne Python de préparation, contrôle qualité, comparaison avant/après nettoyage, analyse exploratoire et visualisation. La suite du projet intégrera Hadoop Streaming et MongoDB.
 
 ## Dataset
 
@@ -11,33 +11,16 @@ Analyse des collisions routières à New York à partir du dataset officiel **Mo
 
 ## Placer le dataset téléchargé
 
-Le pipeline utilise directement le fichier CSV téléchargé. Place-le exactement ici :
-
-```text
-data/
-└── raw/
-    └── dataset.csv
-```
-
-Le fichier de données reste local et n'est pas envoyé sur GitHub (il est ignoré par `.gitignore`).
+Place le CSV brut ici : `data/raw/dataset.csv`. Le fichier brut et le fichier nettoyé restent locaux et ne sont pas envoyés sur GitHub.
 
 ## Architecture
 
-```text
-nyc-road-safety-bigdata/
-├── config/                 # Configuration
-├── src/
-│   ├── collect.py          # Collecte API optionnelle
-│   ├── clean.py            # Lecture du CSV local, nettoyage et variables dérivées
-│   ├── quality.py          # Rapport de qualité
-│   ├── analysis.py         # KPIs et agrégations
-│   └── visualize.py        # Graphiques et carte HTML
-├── app/dashboard.py        # Dashboard Streamlit
-├── scripts/run_pipeline.py # Pipeline sur le CSV local
-├── data/raw/dataset.csv    # Dataset local (non versionné)
-├── data/processed/         # Données préparées (non versionnées)
-└── reports/                # Résultats locaux (non versionnés)
-```
+- `src/clean.py` : nettoyage et variables dérivées.
+- `src/quality.py` : rapport de qualité.
+- `src/comparison.py` : comparaison avant/après nettoyage avec Matplotlib.
+- `src/analysis.py` : KPIs et agrégations.
+- `src/visualize.py` : graphiques d'analyse et carte HTML.
+- `scripts/run_pipeline.py` : exécution complète du pipeline.
 
 ## Installation (Windows PowerShell)
 
@@ -56,30 +39,28 @@ Après avoir placé `dataset.csv` dans `data/raw/` :
 python scripts/run_pipeline.py
 ```
 
-Le pipeline lit le fichier local, puis exécute le nettoyage, le contrôle qualité, le calcul des KPIs et les visualisations. Il ne relance pas le téléchargement depuis l'API.
+Le pipeline nettoie le CSV, génère le rapport qualité, compare les fichiers brut et nettoyé, calcule les KPIs et produit les visualisations. Il ne relance pas le téléchargement API.
 
-Pour lancer le dashboard après l'exécution :
+La comparaison des valeurs manquantes porte uniquement sur les colonnes communes aux deux fichiers, après normalisation des noms. Les colonnes dérivées sont exclues. Le graphique des colonnes affiche les 25 colonnes ayant le plus de valeurs manquantes dans le fichier brut; le CSV contient le détail complet.
+
+Résultats générés dans `reports/` :
+- `before_after_summary.json` : résumé chiffré.
+- `missing_values_by_column_before_after.csv` : détail complet des valeurs manquantes par colonne.
+- `comparison_rows_before_after.png` : nombre de lignes avant/après.
+- `comparison_missing_values_before_after.png` : valeurs manquantes par colonne (top 25).
+- `comparison_missing_totals_before_after.png` : total des valeurs manquantes sur les colonnes communes.
+
+Pour relancer uniquement cette comparaison, une fois le fichier nettoyé présent :
+
+```powershell
+python -m src.comparison
+```
+
+Pour lancer le dashboard :
 
 ```powershell
 streamlit run app/dashboard.py
 ```
-
-La collecte API reste disponible séparément si nécessaire :
-
-```powershell
-python -m src.collect
-```
-
-## KPIs prévus
-
-- Nombre de collisions
-- Personnes blessées et tuées
-- Piétons et cyclistes blessés/tués
-- Collisions par borough, rue, heure, jour et mois
-- Facteurs contributifs déclarés
-- Score de priorité exploratoire par borough
-
-Le score de priorité est un indicateur pédagogique configurable, pas un indice officiel de sécurité routière.
 
 ## Limites méthodologiques
 
