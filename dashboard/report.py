@@ -188,50 +188,107 @@ elif page == "Architecture Hadoop & HDFS":
     st.caption("Les captures de la sortie fsck et de l’interface NameNode seront ajoutées aux preuves du rapport.")
 
 elif page == "WordCount":
-    st.write("WordCount a été appliqué au premier facteur contributif déclaré, après extraction de ce champ depuis le fichier préparé.")
+    st.write("WordCount a été appliqué au champ `contributing_factor_vehicle_1` du fichier nettoyé. Une étape d'extraction CSV a produit un fichier texte contenant une valeur par ligne ; les valeurs vides et `Unspecified` ont été écartées.")
+    st.subheader("Principe du traitement")
+    st.markdown("""
+    1. Lecture du CSV nettoyé avec `csv.DictReader`.
+    2. Extraction de `contributing_factor_vehicle_1`, en ignorant les valeurs vides, `nan` et `Unspecified`.
+    3. Remplacement des espaces par des tirets bas pour obtenir un token par facteur.
+    4. Exécution de l'exemple WordCount fourni avec Hadoop sur le fichier texte placé dans HDFS.
+    5. Récupération du résultat, tri décroissant par fréquence, puis génération du graphique Matplotlib.
+    """)
+    st.subheader("Commande Hadoop")
+    st.code("""hadoop jar "$HADOOP_HOME/share/hadoop/mapreduce/hadoop-mapreduce-examples-3.5.0.jar" \\
+  wordcount \\
+  /nyc-road-safety/factors/input \\
+  /nyc-road-safety/factors/output
+
+hdfs dfs -cat /nyc-road-safety/factors/output/part-r-00000
+sort -k2,2nr factors_wordcount_unsorted.txt > factors_wordcount_sorted.txt
+python scripts/plot_wordcount.py""", language="bash")
     path = REPORTS_DIR / "wordcount" / "factors_wordcount_sorted.txt"
     if path.exists():
-        wc = pd.read_csv(path, sep="\t", header=None, names=["Facteur contributif", "Occurrences"])
-        st.subheader("Facteurs les plus fréquents")
+        wc = pd.read_csv(path, sep="\\t", header=None, names=["Facteur contributif", "Occurrences"])
+        st.subheader("Résultats triés par fréquence")
         st.dataframe(wc.head(20), hide_index=True, use_container_width=True)
         st.bar_chart(wc.head(15).set_index("Facteur contributif"))
-    st.caption("Les variantes orthographiques et de casse sont conservées telles qu’elles apparaissent dans les données.")
+    else:
+        st.warning("Le fichier trié WordCount est absent.")
+    image_path = REPORTS_DIR / "wordcount" / "wordcount_top20_factors.png"
+    if image_path.exists():
+        st.image(str(image_path), caption="Top 20 des facteurs contributifs — Matplotlib", use_container_width=True)
+    st.caption("Les libellés sont conservés tels qu'ils apparaissent dans la source : les variantes orthographiques et de casse ne sont pas fusionnées.")
     st.subheader("Fichiers de résultats")
-    st.code("reports/wordcount/factors_wordcount_unsorted.txt\nreports/wordcount/factors_wordcount_sorted.txt\nreports/wordcount/wordcount_top20_factors.png", language="text")
+    st.code("reports/wordcount/factors_wordcount_unsorted.txt\\nreports/wordcount/factors_wordcount_sorted.txt\\nreports/wordcount/wordcount_top20_factors.png", language="text")
 
 elif page == "Hadoop Streaming":
-    st.write("Deux traitements ont été exécutés sur le fichier CSV stocké dans HDFS. Les Mappers émettent des clés composites et le même Reducer agrège les valeurs.")
+    st.write("Deux traitements ont été exécutés sur le fichier CSV stocké dans HDFS. Le projet utilise exactement deux Mappers spécifiques et un Reducer partagé, réutilisé pour les deux jobs.")
+    st.subheader("Architecture des traitements")
+    st.markdown("""
+    - **Mapper 1 — collisions :** émet la clé composite `BOROUGH|collisions` et la valeur `1` pour chaque ligne dont le borough est renseigné.
+    - **Mapper 2 — impacts humains :** émet deux couples par ligne : `BOROUGH|injured` avec le nombre de blessés et `BOROUGH|killed` avec le nombre de décès.
+    - **Reducer partagé :** additionne les valeurs entières associées à chaque clé et restitue le borough, l'indicateur et le total.
+    """)
     collisions = load_tsv("streaming/collisions_by_borough.tsv", ["Borough", "Indicateur", "Valeur"])
     impacts = load_tsv("streaming/injuries_by_borough.tsv", ["Borough", "Indicateur", "Valeur"])
     if collisions is not None:
-        st.subheader("Job 1 — Collisions par borough")
+        st.subheader("Job 1 — Nombre de collisions par borough")
         st.dataframe(collisions, hide_index=True, use_container_width=True)
         st.bar_chart(collisions.set_index("Borough")["Valeur"])
     if impacts is not None:
-        st.subheader("Job 2 — Blessés et décès par borough")
+        st.subheader("Job 2 — Personnes blessées et décédées par borough")
         pivot = impacts.pivot(index="Borough", columns="Indicateur", values="Valeur").reset_index()
         st.dataframe(pivot, hide_index=True, use_container_width=True)
         st.bar_chart(pivot.set_index("Borough")[["injured", "killed"]])
+    st.subheader("Validation manuelle sur un petit échantillon")
+    st.write("Un échantillon synthétique de trois enregistrements a été envoyé aux Mappers puis au Reducer partagé. Les sorties obtenues correspondent aux résultats attendus calculés manuellement.")
+    st.markdown("**Job collisions — sortie attendue et obtenue**")
+    st.code("BRONX\\t1\\nBROOKLYN\\t2", language="text")
+    st.markdown("**Job impacts — sortie attendue et obtenue**")
+    st.code("BRONX\\tinjured\\t2\\nBRONX\\tkilled\\t0\\nBROOKLYN\\tinjured\\t3\\nBROOKLYN\\tkilled\\t1", language="text")
     st.subheader("Codes sources exécutés")
     for title, path in [("Mapper — collisions", "mapper/mapper_collisions.py"), ("Mapper — blessés et décès", "mapper/mapper_injuries.py"), ("Reducer partagé", "reducer/reducer.py")]:
         st.markdown(f"**{title}**")
         show_file(path)
-    st.write("Les agrégats par borough ont été comparés aux résultats de référence calculés avec Pandas ; les valeurs concordent.")
-    st.caption("Résultats : reports/streaming/collisions_by_borough.tsv et reports/streaming/injuries_by_borough.tsv.")
+    st.write("Les résultats complets ont également été comparés à un calcul de référence avec Pandas ; les agrégats concordent.")
+    st.caption("Fichiers : reports/streaming/collisions_by_borough.tsv, reports/streaming/injuries_by_borough.tsv et les graphiques PNG du même répertoire.")
 
 elif page == "MongoDB & NoSQL":
-    st.write("Les résultats agrégés sont stockés dans MongoDB sous forme de documents, un document par borough.")
-    st.markdown("**Base :** nyc_road_safety  \n**Collection :** borough_statistics")
-    st.code('{\n  "borough": "BROOKLYN",\n  "collisions": 524897,\n  "injured": 192209,\n  "killed": 784\n}', language="json")
-    st.subheader("Script d’importation PyMongo")
+    st.write("Les résultats des deux traitements Hadoop Streaming sont regroupés dans MongoDB : un document représente un borough de New York.")
+    st.markdown("**Base de données :** `nyc_road_safety`  \n**Collection :** `borough_statistics`  \n**Nombre de documents importés :** 5")
+    st.subheader("Modèle documentaire")
+    st.code('''{
+  "_id": ObjectId("..."),
+  "borough": "BROOKLYN",
+  "collisions": 524897,
+  "injured": 192209,
+  "killed": 784
+}''', language="javascript")
+    st.markdown("""
+    | Champ | Type BSON | Signification |
+    |---|---|---|
+    | `_id` | ObjectId | Identifiant unique généré automatiquement par MongoDB |
+    | `borough` | String | Nom du borough ; clé métier du document |
+    | `collisions` | Int32 / Int64 | Nombre de collisions agrégées |
+    | `injured` | Int32 / Int64 | Nombre de personnes blessées |
+    | `killed` | Int32 / Int64 | Nombre de personnes décédées |
+    """)
+    st.subheader("Importation des résultats Hadoop")
+    st.write("Le script lit les deux fichiers TSV produits par Streaming, rapproche les indicateurs par borough, construit les cinq documents, puis les insère dans la collection.")
     show_file("scripts/import_mongodb.py")
+    st.warning("Le script d'importation commence par vider la collection avec `delete_many({})` avant de réinsérer les cinq documents. Il s'agit donc d'un remplacement complet des données de cette collection à chaque exécution.")
     st.subheader("Requête et index")
     show_file("reports/mongodb/queries.js", "javascript")
+    st.write("La requête classe les boroughs par nombre de personnes blessées, en ordre décroissant. L'index unique sur `borough` empêche l'insertion de plusieurs documents pour un même borough.")
     result = REPORTS_DIR / "mongodb" / "query_result.json"
     if result.exists():
-        st.subheader("Classement par nombre de blessés")
-        st.code(result.read_text(encoding="utf-8"), language="json")
-    st.write("Un index unique sur le champ borough garantit l’unicité du document par borough.")
+        st.subheader("Résultat de la requête — classement des boroughs")
+        try:
+            st.dataframe(pd.DataFrame(json.loads(result.read_text(encoding="utf-8"))), hide_index=True, use_container_width=True)
+        except (json.JSONDecodeError, ValueError):
+            st.code(result.read_text(encoding="utf-8"), language="json")
+    st.subheader("Vérification de cohérence avec Hadoop")
+    st.write("Exemple : la valeur BROOKLYN / injured = 192 209 dans MongoDB est identique à la ligne BROOKLYN / injured = 192 209 du résultat Hadoop Streaming `injuries_by_borough.tsv`.")
 
 elif page == "Résultats & indicateurs":
     st.write("Cette section intègre le tableau de bord initial directement au rapport. Les mesures proviennent de la collection MongoDB borough_statistics.")
@@ -256,9 +313,18 @@ elif page == "Résultats & indicateurs":
             k[0].metric("Collisions", f"{accidents:,}".replace(",", " "))
             k[1].metric("Personnes blessées", f"{injured:,}".replace(",", " "))
             k[2].metric("Personnes décédées", f"{killed:,}".replace(",", " "))
-            k[3].metric("Taux de blessés", f"{injury_rate:.2f}%")
-            k[4].metric("Taux de décès", f"{fatality_rate:.3f}%")
-            st.caption("Taux = nombre de personnes blessées ou décédées divisé par le nombre de collisions agrégées, multiplié par 100.")
+            k[3].metric("Blessés / 100 collisions", f"{injury_rate:.2f}")
+            k[4].metric("Décès / 100 collisions", f"{fatality_rate:.3f}")
+            st.caption("Période commune aux cinq indicateurs : du 01/07/2012 au 10/12/2026. Les trois premiers sont des nombres de collisions ou de personnes ; les deux derniers sont des nombres de personnes pour 100 collisions, et non une probabilité individuelle.")
+            st.subheader("Définition et méthode de calcul des cinq KPI")
+            kpi_defs = pd.DataFrame([
+                {"KPI": "Nombre de collisions", "Calcul": "Somme du champ collisions dans les 5 documents", "Unité": "collision", "Période": "01/07/2012–10/12/2026"},
+                {"KPI": "Nombre de personnes blessées", "Calcul": "Somme du champ injured dans les 5 documents", "Unité": "personne", "Période": "01/07/2012–10/12/2026"},
+                {"KPI": "Nombre de personnes décédées", "Calcul": "Somme du champ killed dans les 5 documents", "Unité": "personne", "Période": "01/07/2012–10/12/2026"},
+                {"KPI": "Blessés pour 100 collisions", "Calcul": "(Somme injured / somme collisions) × 100", "Unité": "personnes blessées / 100 collisions", "Période": "01/07/2012–10/12/2026"},
+                {"KPI": "Décès pour 100 collisions", "Calcul": "(Somme killed / somme collisions) × 100", "Unité": "personnes décédées / 100 collisions", "Période": "01/07/2012–10/12/2026"},
+            ])
+            st.dataframe(kpi_defs, hide_index=True, use_container_width=True)
             left, right = st.columns(2)
             with left:
                 st.markdown("**Collisions par borough**")
