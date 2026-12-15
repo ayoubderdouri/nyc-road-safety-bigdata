@@ -55,8 +55,7 @@ def show_file(relative_path, language="python"):
 
 with st.sidebar:
     st.image("https://ismagi.ma/wp-content/uploads/2022/09/Vmain-header-logo-ismagi1-21.png", width=190)
-    st.markdown("## 🎓 Big Data et NoSQL")
-    st.caption("Rapport de projet · Module Big Data et NoSQL")
+    st.markdown("## Rapport de projet · Module Big Data et NoSQL")
     st.divider()
     page = st.radio("Navigation", PAGES)
     st.divider()
